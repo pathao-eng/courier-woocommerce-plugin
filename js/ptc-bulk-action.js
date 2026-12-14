@@ -21,6 +21,19 @@ jQuery(document).ready(function ($) {
             },
             success: function (response) {
                 loading.fadeOut()
+                if (response && response.success === false) {
+                    const errorMessage = typeof window.ptcExtractErrorMessage === 'function'
+                        ? window.ptcExtractErrorMessage(response)
+                        : (response.data?.message || 'An unexpected error occurred.');
+                    list.empty();
+                    list.append($('<li style="color:#d33"></li>').text(errorMessage));
+                    if (typeof window.ptcShowToast === 'function') {
+                        window.ptcShowToast(errorMessage, 'error');
+                    }
+                    $('#modal-confirm').prop('disabled', false);
+                    return;
+                }
+
                 const message = response.message
                 list.empty();
                 list.append(`<li style='color: #00a32a'>${message}</li>`)
@@ -36,16 +49,23 @@ jQuery(document).ready(function ($) {
                 loading.fadeOut()
                 const res = xhr.responseJSON || {};
                 const errors = res.data?.errors || res.errors || {};
+                const errorMessage = typeof window.ptcExtractErrorMessage === 'function'
+                    ? window.ptcExtractErrorMessage(xhr, errorThrown || 'Unknown error')
+                    : (res.data?.message || res.message || errorThrown || 'Unknown error');
                 list.empty();
 
                 // Show each error in the UL
                 Object.entries(errors).forEach(([path, msgs]) => {
                     const msg = Array.isArray(msgs) ? msgs.join(", ") : String(msgs);
-                    list.append(`<li style="color:#d33">${msg}</li>`);
+                    list.append($('<li style="color:#d33"></li>').text(msg));
                 });
 
                 if (!Object.keys(errors).length) {
-                    list.append(`<li style="color:#d33">Unexpected error: ${errText || 'Unknown'}</li>`);
+                    list.append($('<li style="color:#d33"></li>').text(errorMessage));
+                }
+
+                if (typeof window.ptcShowToast === 'function') {
+                    window.ptcShowToast(errorMessage, 'error');
                 }
 
                 $('#modal-confirm').prop('disabled', false);
