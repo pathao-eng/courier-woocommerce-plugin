@@ -67,6 +67,11 @@ function pathao_verify_credentials_callback()
     ));
 }
 
+function ptc_generate_webhook_secret()
+{
+    return wp_generate_password(40, false, false);
+}
+
 function pathao_save_settings_callback()
 {
     if (!current_user_can('manage_options')) {
@@ -90,17 +95,23 @@ function pathao_save_settings_callback()
     $current = get_option('pt_hms_settings', array());
     $current = is_array($current) ? $current : array();
 
+    $client_secret = isset($submitted['client_secret'])
+        ? sanitize_text_field($submitted['client_secret'])
+        : '';
+    $webhook_secret = isset($submitted['webhook_secret'])
+        ? sanitize_text_field($submitted['webhook_secret'])
+        : '';
+    if ('' === $webhook_secret) {
+        $webhook_secret = ptc_generate_webhook_secret();
+    }
+
     $settings = array_merge($current, array(
         'client_id' => isset($submitted['client_id'])
             ? sanitize_text_field($submitted['client_id'])
             : '',
-        'client_secret' => isset($submitted['client_secret'])
-            ? sanitize_text_field($submitted['client_secret'])
-            : '',
+        'client_secret' => $client_secret,
         'environment' => $environment,
-        'webhook_secret' => isset($submitted['webhook_secret'])
-            ? sanitize_text_field($submitted['webhook_secret'])
-            : '',
+        'webhook_secret' => $webhook_secret,
     ));
 
     $credentials_changed = ($current['client_id'] ?? '') !== $settings['client_id']
@@ -115,6 +126,7 @@ function pathao_save_settings_callback()
 
     wp_send_json_success(array(
         'message' => __('Settings saved successfully.', 'pathao-courier'),
+        'webhook_secret' => $webhook_secret,
     ));
 }
 
@@ -230,6 +242,39 @@ function pt_hms_settings_page_callback()
             .ptc-settings-feedback span {
                 display: block;
             }
+
+            .ptc-secret-input-wrap {
+                position: relative;
+                display: inline-flex;
+                align-items: center;
+                max-width: 100%;
+            }
+
+            .ptc-secret-input-wrap input {
+                padding-right: 36px;
+            }
+
+            .ptc-toggle-visibility {
+                position: absolute;
+                right: 6px;
+                top: 50%;
+                transform: translateY(-50%);
+                background: transparent;
+                border: 0;
+                padding: 2px;
+                margin: 0;
+                cursor: pointer;
+                color: #646970;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                line-height: 1;
+            }
+
+            .ptc-toggle-visibility:hover,
+            .ptc-toggle-visibility:focus {
+                color: #1d2327;
+            }
         </style>
 
         <div class="card" style="max-width: 800px; padding: 20px; margin-top: 20px;">
@@ -308,6 +353,7 @@ function pt_hms_settings_page_callback()
                     clientSecret: $('#client_secret').val(),
                     environment: $('#client_environment').val()
                 };
+                let savedWebhookSecret = $('#webhook_secret').val();
 
                 function currentCredentials() {
                     return {
@@ -326,16 +372,47 @@ function pt_hms_settings_page_callback()
                         && current.environment === savedCredentials.environment;
                 }
 
-                $('#client_id, #client_secret, #client_environment').on('input change', function () {
+                function webhookSecretMatchesSaved() {
+                    return $('#webhook_secret').val() === savedWebhookSecret;
+                }
+
+                function updateSettingsActionButtons() {
                     if (credentialsMatchSaved()) {
-                        $('#fetch-token-btn, #pathao-save-settings-control').hide();
+                        $('#fetch-token-btn').hide();
                         $('#reset-token-btn').show();
+
+                        if (webhookSecretMatchesSaved()) {
+                            $('#pathao-save-settings-control').hide();
+                        } else {
+                            $('#pathao-save-settings-control').show();
+                        }
                         return;
                     }
 
                     $('#fetch-token-btn').show();
                     $('#pathao-save-settings-control, #reset-token-btn').hide();
                     $('#pathao-settings-save-feedback, #pathao-connection-status-feedback').text('');
+                }
+
+                $('#client_id, #client_secret, #client_environment, #webhook_secret').on('input change', function () {
+                    updateSettingsActionButtons();
+                });
+
+                $('.ptc-toggle-visibility').on('click', function () {
+                    const $button = $(this);
+                    const $input = $('#' + $button.data('target'));
+                    const $icon = $button.find('.dashicons');
+
+                    if (!$input.length) {
+                        return;
+                    }
+
+                    const isHidden = $input.attr('type') === 'password';
+                    $input.attr('type', isHidden ? 'text' : 'password');
+                    $button.attr('aria-pressed', isHidden ? 'true' : 'false');
+                    $button.attr('aria-label', isHidden ? 'Hide value' : 'Show value');
+                    $icon.toggleClass('dashicons-visibility', !isHidden);
+                    $icon.toggleClass('dashicons-hidden', isHidden);
                 });
 
                 function showToast(title, message, type = 'error') {
@@ -388,6 +465,10 @@ function pt_hms_settings_page_callback()
                                 $feedback.css('color', '#008a20').text('\u2714 ' + response.data.message);
                                 hasSavedCredentials = true;
                                 savedCredentials = currentCredentials();
+                                if (response.data && response.data.webhook_secret) {
+                                    $('#webhook_secret').val(response.data.webhook_secret);
+                                }
+                                savedWebhookSecret = $('#webhook_secret').val();
                                 $('#pathao-save-settings-control').hide();
                                 $('#reset-token-btn').show();
                                 return;
@@ -641,11 +722,25 @@ function section_one_callback()
     echo '<p class="description" style="margin-bottom: 20px;">Enter your Pathao API credentials below. You can find these in your Pathao merchant dashboard.</p>';
 }
 
+function ptc_render_toggleable_input($id, $name, $value)
+{
+    $id_attr = esc_attr($id);
+    $name_attr = esc_attr($name);
+    $val_attr = esc_attr($value);
+
+    echo "<div class='ptc-secret-input-wrap'>";
+    echo "<input type='password' id='{$id_attr}' name='{$name_attr}' value='{$val_attr}' class='regular-text' autocomplete='off' />";
+    echo "<button type='button' class='ptc-toggle-visibility' data-target='{$id_attr}' aria-label='" . esc_attr__('Show value', 'pathao-courier') . "' aria-pressed='false'>";
+    echo "<span class='dashicons dashicons-visibility' aria-hidden='true'></span>";
+    echo "</button>";
+    echo "</div>";
+}
+
 function field_client_id_callback()
 {
     $options = get_option('pt_hms_settings');
     $value = is_array($options) && isset($options['client_id']) ? $options['client_id'] : '';
-    echo "<input type='text' id='client_id' name='pt_hms_settings[client_id]' value='{$value}' class='regular-text' />";
+    ptc_render_toggleable_input('client_id', 'pt_hms_settings[client_id]', $value);
     echo "<p class='description'>Your Pathao API Client ID</p>";
 }
 
@@ -653,7 +748,7 @@ function field_client_secret_callback()
 {
     $options = get_option('pt_hms_settings');
     $value = is_array($options) && isset($options['client_secret']) ? $options['client_secret'] : '';
-    echo "<input type='password' id='client_secret' name='pt_hms_settings[client_secret]' value='{$value}' class='regular-text' />";
+    ptc_render_toggleable_input('client_secret', 'pt_hms_settings[client_secret]', $value);
     echo "<p class='description'>Your Pathao API Client Secret</p>";
 }
 
@@ -668,13 +763,19 @@ function field_webhook_callback()
 
 function field_webhook_secret_callback()
 {
-    $options = get_option('pt_hms_settings');
-    $clientSecret = $options['client_secret'] ?? '';
-    $webhookSecret = $options['webhook_secret'] ?? '';
-    $value = $webhookSecret ? $webhookSecret : $clientSecret;
-    echo "<input type='text' name='pt_hms_settings[webhook_secret]' value='{$value}' style='width: 300px;' />";
+    $options = get_option('pt_hms_settings', array());
+    $options = is_array($options) ? $options : array();
+    $webhookSecret = isset($options['webhook_secret']) ? trim((string) $options['webhook_secret']) : '';
+
+    if ('' === $webhookSecret) {
+        $webhookSecret = ptc_generate_webhook_secret();
+        $options['webhook_secret'] = $webhookSecret;
+        update_option('pt_hms_settings', $options);
+    }
+
+    ptc_render_toggleable_input('webhook_secret', 'pt_hms_settings[webhook_secret]', $webhookSecret);
     echo "<p class='description'>
-            The default <a href=\"https://merchant.pathao.com/courier/developer-api\">webhook</a> secret will be your client secret if you don't provide any webhook secret.
+            A random <a href=\"https://merchant.pathao.com/courier/developer-api\">webhook</a> secret is auto-generated on first setup. You can also replace it with your own secret and save.
             </p>";
 }
 

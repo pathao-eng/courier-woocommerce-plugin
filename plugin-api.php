@@ -411,26 +411,28 @@ function register_custom_endpoint() {
     register_rest_route('ptc/v1', '/webhook', array(
         'methods' => 'POST',
         'callback' => 'ptc_webhook_handler',
-        'permission_callback' => function ($request) {
-
-            if (isset($_SERVER['HTTP_X_PATHAO_SIGNATURE'])) {
-                $client_secret = $_SERVER['HTTP_X_PATHAO_SIGNATURE'];
-                $secret = get_option('pt_hms_settings')['webhook_secret'] ?? null;
-
-                if (!$secret || $client_secret !== $secret) {
-                    return false;
-                }
-
-                return true;
-            }
-            return false;
-        },
+        'permission_callback' => 'ptc_verify_webhook_signature',
     ));
+}
+
+function ptc_verify_webhook_signature($request) {
+    $settings = get_option('pt_hms_settings', array());
+    $settings = is_array($settings) ? $settings : array();
+    $secret = (string) ($settings['webhook_secret'] ?? '');
+
+    $signature = (string) $request->get_header('X-Pathao-Signature');
+    if ('' === $signature && isset($_SERVER['HTTP_X_PATHAO_SIGNATURE'])) {
+        $signature = (string) $_SERVER['HTTP_X_PATHAO_SIGNATURE'];
+    }
+
+    return '' !== $secret
+        && '' !== $signature
+        && hash_equals($secret, $signature);
 }
 
 function ptc_webhook_handler($data) {
 
-    $event = $data['event'];
+    $event = $data['event'] ?? null;
 
     if ($event == 'webhook_integration') {
         return webhookResponse('Successfully accepted webhook_integration', 202);

@@ -1,5 +1,81 @@
 jQuery(document).ready(function ($) {
 
+    function ptcShowToast(message, type = 'error') {
+        const text = message || 'Something went wrong. Please try again.';
+
+        if (typeof Swal !== 'undefined') {
+            Swal.fire({
+                toast: true,
+                position: 'top-end',
+                icon: type,
+                title: text,
+                showConfirmButton: false,
+                timer: 5000,
+                timerProgressBar: true,
+                didOpen: (toast) => {
+                    toast.style.zIndex = '999999';
+                    const container = toast.closest('.swal2-container');
+                    if (container) {
+                        container.style.zIndex = '999999';
+                    }
+                }
+            });
+            return;
+        }
+
+        let $container = $('#ptc-global-toast-container');
+        if (!$container.length) {
+            $container = $('<div id="ptc-global-toast-container" style="position:fixed;top:40px;right:20px;z-index:999999;max-width:380px;"></div>').appendTo('body');
+        }
+
+        const borderColor = type === 'success' ? '#46b450' : '#dc3232';
+        const $toast = $('<div>', {
+            text: text,
+            css: {
+                background: '#fff',
+                color: '#1d2327',
+                borderLeft: `4px solid ${borderColor}`,
+                padding: '12px 16px',
+                marginBottom: '10px',
+                borderRadius: '4px',
+                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
+                fontSize: '13px'
+            }
+        });
+        $container.append($toast);
+        setTimeout(() => $toast.fadeOut(300, () => $toast.remove()), 5000);
+    }
+
+    function ptcExtractErrorMessage(xhr, fallback = 'An unexpected error occurred.') {
+        const res = xhr?.responseJSON || xhr || {};
+        const data = res.data;
+
+        if (typeof data === 'string' && data.trim()) {
+            return data;
+        }
+
+        if (data && typeof data.message === 'string' && data.message.trim()) {
+            return data.message;
+        }
+
+        if (typeof res.message === 'string' && res.message.trim()) {
+            return res.message;
+        }
+
+        const errors = data?.errors || res.errors;
+        if (errors && typeof errors === 'object') {
+            const firstVal = Object.values(errors).flat().find(Boolean);
+            if (firstVal) {
+                return String(firstVal);
+            }
+        }
+
+        return xhr?.statusText && xhr.statusText !== 'error' ? xhr.statusText : fallback;
+    }
+
+    window.ptcShowToast = ptcShowToast;
+    window.ptcExtractErrorMessage = ptcExtractErrorMessage;
+
     let orderData = {};
     /** When true, merchant country_id is 1: hide city/zone/area and do not fetch them */
     let ptcSkipLocationFields = false;
@@ -198,6 +274,11 @@ jQuery(document).ready(function ($) {
                 order_data: orderData
             },
             success: function (response) {
+                if (response && response.success === false) {
+                    ptcShowToast(ptcExtractErrorMessage(response), 'error');
+                    return;
+                }
+
                 let consignmentId = response.data?.consignment_id;
                 let deliveryFee = response.data?.delivery_fee;
 
@@ -216,20 +297,21 @@ jQuery(document).ready(function ($) {
             error: function (response) {
 
                 if (response.status === 401) {
-                    alert('Unauthorized access. Please reset your token.');
+                    ptcShowToast('Unauthorized access. Please reset your token.', 'error');
                     return;
                 }
 
-                if (
-                    'recipient_city' in response?.responseJSON?.data.errors ||
-                    'recipient_zone' in response?.responseJSON?.data.errors
-                ) {
-                    response.responseJSON.data.errors['recipient_address'] = 'Wrong address, please select the correct city and zone instead';
+                const errors = response?.responseJSON?.data?.errors;
 
-                    //hubSelection.show();
+                if (errors && typeof errors === 'object') {
+                    if ('recipient_city' in errors || 'recipient_zone' in errors) {
+                        errors['recipient_address'] = 'Wrong address, please select the correct city and zone instead';
+                    }
+
+                    showErrorMessages(errors);
                 }
 
-                showErrorMessages(response?.responseJSON?.data.errors);
+                ptcShowToast(ptcExtractErrorMessage(response), 'error');
             }
         });
 
@@ -253,7 +335,11 @@ jQuery(document).ready(function ($) {
         };
 
         if (typeof errors === 'string') {
-            alert(errors);
+            ptcShowToast(errors, 'error');
+            return;
+        }
+
+        if (!errors || typeof errors !== 'object') {
             return;
         }
 
