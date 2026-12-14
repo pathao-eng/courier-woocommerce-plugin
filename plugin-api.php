@@ -419,9 +419,6 @@ function ptc_verify_webhook_signature($request) {
     $settings = get_option('pt_hms_settings', array());
     $settings = is_array($settings) ? $settings : array();
     $secret = (string) ($settings['webhook_secret'] ?? '');
-    if ('' === $secret) {
-        $secret = (string) ($settings['client_secret'] ?? '');
-    }
 
     $signature = (string) $request->get_header('X-Pathao-Signature');
     if ('' === $signature && isset($_SERVER['HTTP_X_PATHAO_SIGNATURE'])) {

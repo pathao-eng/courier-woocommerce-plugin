@@ -67,6 +67,11 @@ function pathao_verify_credentials_callback()
     ));
 }
 
+function ptc_generate_webhook_secret()
+{
+    return wp_generate_password(40, false, false);
+}
+
 function pathao_save_settings_callback()
 {
     if (!current_user_can('manage_options')) {
@@ -97,7 +102,7 @@ function pathao_save_settings_callback()
         ? sanitize_text_field($submitted['webhook_secret'])
         : '';
     if ('' === $webhook_secret) {
-        $webhook_secret = $client_secret;
+        $webhook_secret = ptc_generate_webhook_secret();
     }
 
     $settings = array_merge($current, array(
@@ -121,6 +126,7 @@ function pathao_save_settings_callback()
 
     wp_send_json_success(array(
         'message' => __('Settings saved successfully.', 'pathao-courier'),
+        'webhook_secret' => $webhook_secret,
     ));
 }
 
@@ -459,8 +465,8 @@ function pt_hms_settings_page_callback()
                                 $feedback.css('color', '#008a20').text('\u2714 ' + response.data.message);
                                 hasSavedCredentials = true;
                                 savedCredentials = currentCredentials();
-                                if (!$('#webhook_secret').val()) {
-                                    $('#webhook_secret').val(savedCredentials.clientSecret);
+                                if (response.data && response.data.webhook_secret) {
+                                    $('#webhook_secret').val(response.data.webhook_secret);
                                 }
                                 savedWebhookSecret = $('#webhook_secret').val();
                                 $('#pathao-save-settings-control').hide();
@@ -757,13 +763,19 @@ function field_webhook_callback()
 
 function field_webhook_secret_callback()
 {
-    $options = get_option('pt_hms_settings');
-    $clientSecret = $options['client_secret'] ?? '';
-    $webhookSecret = $options['webhook_secret'] ?? '';
-    $value = $webhookSecret ? $webhookSecret : $clientSecret;
-    ptc_render_toggleable_input('webhook_secret', 'pt_hms_settings[webhook_secret]', $value);
+    $options = get_option('pt_hms_settings', array());
+    $options = is_array($options) ? $options : array();
+    $webhookSecret = isset($options['webhook_secret']) ? trim((string) $options['webhook_secret']) : '';
+
+    if ('' === $webhookSecret) {
+        $webhookSecret = ptc_generate_webhook_secret();
+        $options['webhook_secret'] = $webhookSecret;
+        update_option('pt_hms_settings', $options);
+    }
+
+    ptc_render_toggleable_input('webhook_secret', 'pt_hms_settings[webhook_secret]', $webhookSecret);
     echo "<p class='description'>
-            The default <a href=\"https://merchant.pathao.com/courier/developer-api\">webhook</a> secret will be your client secret if you don't provide any webhook secret.
+            A random <a href=\"https://merchant.pathao.com/courier/developer-api\">webhook</a> secret is auto-generated on first setup. You can also replace it with your own secret and save.
             </p>";
 }
 
