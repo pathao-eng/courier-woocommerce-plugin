@@ -236,6 +236,39 @@ function pt_hms_settings_page_callback()
             .ptc-settings-feedback span {
                 display: block;
             }
+
+            .ptc-secret-input-wrap {
+                position: relative;
+                display: inline-flex;
+                align-items: center;
+                max-width: 100%;
+            }
+
+            .ptc-secret-input-wrap input {
+                padding-right: 36px;
+            }
+
+            .ptc-toggle-visibility {
+                position: absolute;
+                right: 6px;
+                top: 50%;
+                transform: translateY(-50%);
+                background: transparent;
+                border: 0;
+                padding: 2px;
+                margin: 0;
+                cursor: pointer;
+                color: #646970;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                line-height: 1;
+            }
+
+            .ptc-toggle-visibility:hover,
+            .ptc-toggle-visibility:focus {
+                color: #1d2327;
+            }
         </style>
 
         <div class="card" style="max-width: 800px; padding: 20px; margin-top: 20px;">
@@ -357,6 +390,23 @@ function pt_hms_settings_page_callback()
 
                 $('#client_id, #client_secret, #client_environment, #webhook_secret').on('input change', function () {
                     updateSettingsActionButtons();
+                });
+
+                $('.ptc-toggle-visibility').on('click', function () {
+                    const $button = $(this);
+                    const $input = $('#' + $button.data('target'));
+                    const $icon = $button.find('.dashicons');
+
+                    if (!$input.length) {
+                        return;
+                    }
+
+                    const isHidden = $input.attr('type') === 'password';
+                    $input.attr('type', isHidden ? 'text' : 'password');
+                    $button.attr('aria-pressed', isHidden ? 'true' : 'false');
+                    $button.attr('aria-label', isHidden ? 'Hide value' : 'Show value');
+                    $icon.toggleClass('dashicons-visibility', !isHidden);
+                    $icon.toggleClass('dashicons-hidden', isHidden);
                 });
 
                 function showToast(title, message, type = 'error') {
@@ -666,11 +716,25 @@ function section_one_callback()
     echo '<p class="description" style="margin-bottom: 20px;">Enter your Pathao API credentials below. You can find these in your Pathao merchant dashboard.</p>';
 }
 
+function ptc_render_toggleable_input($id, $name, $value)
+{
+    $id_attr = esc_attr($id);
+    $name_attr = esc_attr($name);
+    $val_attr = esc_attr($value);
+
+    echo "<div class='ptc-secret-input-wrap'>";
+    echo "<input type='password' id='{$id_attr}' name='{$name_attr}' value='{$val_attr}' class='regular-text' autocomplete='off' />";
+    echo "<button type='button' class='ptc-toggle-visibility' data-target='{$id_attr}' aria-label='" . esc_attr__('Show value', 'pathao-courier') . "' aria-pressed='false'>";
+    echo "<span class='dashicons dashicons-visibility' aria-hidden='true'></span>";
+    echo "</button>";
+    echo "</div>";
+}
+
 function field_client_id_callback()
 {
     $options = get_option('pt_hms_settings');
     $value = is_array($options) && isset($options['client_id']) ? $options['client_id'] : '';
-    echo "<input type='text' id='client_id' name='pt_hms_settings[client_id]' value='{$value}' class='regular-text' />";
+    ptc_render_toggleable_input('client_id', 'pt_hms_settings[client_id]', $value);
     echo "<p class='description'>Your Pathao API Client ID</p>";
 }
 
@@ -678,7 +742,7 @@ function field_client_secret_callback()
 {
     $options = get_option('pt_hms_settings');
     $value = is_array($options) && isset($options['client_secret']) ? $options['client_secret'] : '';
-    echo "<input type='password' id='client_secret' name='pt_hms_settings[client_secret]' value='{$value}' class='regular-text' />";
+    ptc_render_toggleable_input('client_secret', 'pt_hms_settings[client_secret]', $value);
     echo "<p class='description'>Your Pathao API Client Secret</p>";
 }
 
@@ -697,7 +761,7 @@ function field_webhook_secret_callback()
     $clientSecret = $options['client_secret'] ?? '';
     $webhookSecret = $options['webhook_secret'] ?? '';
     $value = $webhookSecret ? $webhookSecret : $clientSecret;
-    echo "<input type='text' id='webhook_secret' name='pt_hms_settings[webhook_secret]' value='" . esc_attr($value) . "' style='width: 300px;' />";
+    ptc_render_toggleable_input('webhook_secret', 'pt_hms_settings[webhook_secret]', $value);
     echo "<p class='description'>
             The default <a href=\"https://merchant.pathao.com/courier/developer-api\">webhook</a> secret will be your client secret if you don't provide any webhook secret.
             </p>";
